@@ -5,6 +5,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/theme.dart';
+import '../../services/live_events_service.dart';
 import '../../state/theme_provider.dart';
 
 class HackathonEvent {
@@ -27,6 +28,9 @@ class HackathonEvent {
   final String websiteUrl;
   final String description;
 
+  /// Short date shown on the card (e.g. "Reg. by 25 Dec")
+  final String cardDate;
+
   const HackathonEvent({
     required this.id,
     required this.title,
@@ -46,7 +50,52 @@ class HackathonEvent {
     required this.contactPhone,
     required this.websiteUrl,
     required this.description,
+    this.cardDate = '',
   });
+
+  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  static String _fmt(DateTime? d, {bool time = false}) {
+    if (d == null) return 'See website';
+    final date = '${_months[d.month - 1]} ${d.day}, ${d.year}';
+    if (!time) return date;
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final m = d.minute.toString().padLeft(2, '0');
+    return '$date - $h:$m ${d.hour < 12 ? 'AM' : 'PM'}';
+  }
+
+  /// Live event (Unstop / Devpost / Codeforces) in the shape this screen uses
+  factory HackathonEvent.fromLive(LiveEvent e) {
+    final online = e.mode == 'online';
+    final state = online ? 'Remote / Online' : (e.state.isEmpty ? 'Other' : e.state);
+    final place = online ? 'Online' : [e.city, e.state].where((x) => x.isNotEmpty).join(', ');
+    final status = e.status == 'CLOSING_SOON' ? 'CLOSING SOON' : e.status;
+    final isContest = e.category == 'Coding Contest';
+    final dl = e.deadline;
+    return HackathonEvent(
+      id: e.id,
+      title: e.title,
+      organizer: e.organizer,
+      state: state,
+      mode: online ? 'Online' : (e.mode == 'hybrid' ? 'Hybrid' : 'Offline'),
+      status: status,
+      startDate: _fmt(e.startDate, time: true),
+      endDate: _fmt(e.endDate, time: true),
+      regDeadline: _fmt(dl),
+      prizePool: e.prize.isEmpty ? 'See website' : e.prize,
+      themeTopic: '${e.category} • via ${e.source}',
+      tags: e.tags,
+      location: place.isEmpty ? 'See website' : place,
+      teamSize: 'See website',
+      contactEmail: '',
+      contactPhone: '',
+      websiteUrl: e.url,
+      description: '${e.title} by ${e.organizer}. '
+          '${isContest ? 'Starts' : 'Registration closes'} on ${_fmt(dl)}. '
+          'Full details and registration are on ${e.source}.',
+      cardDate: dl == null ? '' : '${isContest ? 'Starts' : 'Reg. by'} ${dl.day} ${_months[dl.month - 1]}',
+    );
+  }
 }
 
 class EventsScreen extends StatefulWidget {
@@ -60,150 +109,71 @@ class _EventsScreenState extends State<EventsScreen> {
   String _selectedStatus = 'ALL';
   String _selectedState = 'All India';
 
-  static const List<String> _indianStates = [
-    'All India',
-    'Maharashtra',
-    'Karnataka',
-    'Delhi NCR',
-    'Tamil Nadu',
-    'Telangana',
-    'West Bengal',
-    'Uttar Pradesh',
-    'Remote / Online',
+  String _selectedCategory = 'All';
+  List<HackathonEvent> _events = [];
+  bool _loading = true;
+  String? _error;
+  final LiveEventsService _liveEvents = LiveEventsService();
+
+  static const List<String> _categories = [
+    'All',
+    'Hackathon',
+    'Competition',
+    'Quiz',
+    'Workshop',
+    'Coding Contest',
   ];
 
-  static const List<HackathonEvent> _sampleEvents = [
-    HackathonEvent(
-      id: 'h1',
-      title: 'Smart India Hackathon 2026',
-      organizer: 'Ministry of Education & AICTE',
-      state: 'Delhi NCR',
-      mode: 'In-Person & Online',
-      status: 'UPCOMING',
-      startDate: 'Aug 25, 2026 - 09:00 AM',
-      endDate: 'Aug 27, 2026 - 06:00 PM',
-      regDeadline: 'Aug 18, 2026',
-      prizePool: '₹1,50,00,000',
-      themeTopic: 'Smart Governance, AgriTech & Clean Energy',
-      tags: ['#Government', '#AgriTech', '#SmartCities'],
-      location: 'New Delhi / Pan-India Nodal Centers',
-      teamSize: '6 Members (1 Female mandatory)',
-      contactEmail: 'sih2026@gov.in',
-      contactPhone: '+91 11 2958 1000',
-      websiteUrl: 'https://sih.gov.in',
-      description:
-          'World’s largest open innovation model nationwide initiative to provide students a platform to solve pressing problems of everyday life.',
-    ),
-    HackathonEvent(
-      id: 'h2',
-      title: 'Bengaluru AI Innovation Sprint',
-      organizer: 'NASSCOM & Karnataka Innovation Council',
-      state: 'Karnataka',
-      mode: 'In-Person',
-      status: 'ONGOING',
-      startDate: 'Aug 10, 2026 - 10:00 AM',
-      endDate: 'Aug 13, 2026 - 08:00 PM',
-      regDeadline: 'Aug 08, 2026',
-      prizePool: '₹5,00,000 + Incubation Support',
-      themeTopic: 'Generative AI & Autonomous Agent Workflows',
-      tags: ['#AI/ML', '#GenAI', '#StartupSupport'],
-      location: 'KTech Innovation Hub, Electronic City, Bengaluru',
-      teamSize: '2 - 4 Members',
-      contactEmail: 'connect@karnatakaai.org',
-      contactPhone: '+91 80 2345 6789',
-      websiteUrl: 'https://karnatakatech.gov.in',
-      description:
-          'Build next-gen LLM agents and web apps targeting public healthcare and urban transit challenges in Karnataka state.',
-    ),
-    HackathonEvent(
-      id: 'h3',
-      title: 'MH-Hackathon 2026 Tech Summit',
-      organizer: 'Government of Maharashtra & IIT Bombay',
-      state: 'Maharashtra',
-      mode: 'In-Person',
-      status: 'UPCOMING',
-      startDate: 'Sep 02, 2026 - 09:30 AM',
-      endDate: 'Sep 04, 2026 - 05:00 PM',
-      regDeadline: 'Aug 28, 2026',
-      prizePool: '₹10,00,000',
-      themeTopic: 'FinTech, Cyber Security & Smart Supply Chains',
-      tags: ['#FinTech', '#CyberSecurity', '#IITBombay'],
-      location: 'Victor Menezes Convention Centre, IIT Bombay, Mumbai',
-      teamSize: '3 - 5 Members',
-      contactEmail: 'hackathon@iitb.ac.in',
-      contactPhone: '+91 22 2576 7000',
-      websiteUrl: 'https://iitb.ac.in',
-      description:
-          '48-hour continuous hackathon targeting financial inclusion, blockchain verification, and cyber resilience for Maharashtra SMEs.',
-    ),
-    HackathonEvent(
-      id: 'h4',
-      title: 'DevFest India Cloud & Web3 Hackathon',
-      organizer: 'Google Developer Student Clubs India',
-      state: 'Remote / Online',
-      mode: 'Remote / Online',
-      status: 'ONGOING',
-      startDate: 'Aug 05, 2026 - 12:00 PM',
-      endDate: 'Aug 18, 2026 - 11:59 PM',
-      regDeadline: 'Aug 04, 2026',
-      prizePool: '\$10,000 USD + Google Cloud Credits',
-      themeTopic: 'Cloud Native, Firebase & Cross-Platform Mobile Apps',
-      tags: ['#Flutter', '#Firebase', '#GoogleCloud'],
-      location: 'Discord / Devpost Online Platform',
-      teamSize: '1 - 4 Members',
-      contactEmail: 'support@gdscindia.dev',
-      contactPhone: '+91 99000 11223',
-      websiteUrl: 'https://devfest.withgoogle.com',
-      description:
-          'Build high-performance Flutter and Firebase web/mobile apps addressing real community needs across Indian colleges.',
-    ),
-    HackathonEvent(
-      id: 'h5',
-      title: 'TN Smart City Mobility Hackathon',
-      organizer: 'Anna University & Guidance Tamil Nadu',
-      state: 'Tamil Nadu',
-      mode: 'In-Person',
-      status: 'UPCOMING',
-      startDate: 'Sep 12, 2026 - 08:30 AM',
-      endDate: 'Sep 14, 2026 - 06:00 PM',
-      regDeadline: 'Sep 05, 2026',
-      prizePool: '₹3,50,00,000 + Govt Grants',
-      themeTopic: 'Electric Mobility & Smart Traffic Management',
-      tags: ['#EV', '#SmartCities', '#AnnaUniversity'],
-      location: 'Anna University Campus, Guindy, Chennai',
-      teamSize: '2 - 4 Members',
-      contactEmail: 'hack@annauniv.edu',
-      contactPhone: '+91 44 2235 7004',
-      websiteUrl: 'https://annauniv.edu',
-      description:
-          'Solving transit bottlenecks and battery swapping logistics for urban municipal corporations in Chennai and Coimbatore.',
-    ),
-    HackathonEvent(
-      id: 'h6',
-      title: 'Telangana T-Hub CyberShield 2026',
-      organizer: 'T-Hub & Telangana Academy for Skill & Knowledge',
-      state: 'Telangana',
-      mode: 'In-Person',
-      status: 'UPCOMING',
-      startDate: 'Sep 20, 2026 - 10:00 AM',
-      endDate: 'Sep 22, 2026 - 07:00 PM',
-      regDeadline: 'Sep 15, 2026',
-      prizePool: '₹7,50,000 + T-Hub Residency',
-      themeTopic: 'Zero Trust Security & AI Threat Detection',
-      tags: ['#CyberSecurity', '#THub', '#Hyderabad'],
-      location: 'T-Hub 2.0, HITEC City, Hyderabad',
-      teamSize: '3 - 4 Members',
-      contactEmail: 'events@t-hub.co',
-      contactPhone: '+91 40 6789 0000',
-      websiteUrl: 'https://t-hub.co',
-      description:
-          'Design AI-driven threat monitoring tools and secure vault architectures for digital health and governance networks.',
-    ),
-  ];
+  // Live college events (Unstop, Devpost, Codeforces) via the ClgJone server
+  @override
+  void initState() {
+    super.initState();
+    _loadEvents();
+  }
+
+  Future<void> _loadEvents() async {
+    setState(() {
+      _loading = _events.isEmpty;
+      _error = null;
+    });
+    try {
+      final live = await _liveEvents.fetchEvents();
+      if (!mounted) return;
+      setState(() {
+        _events = live.map(HackathonEvent.fromLive).toList();
+        _categoryOf
+          ..clear()
+          ..addEntries(live.map((e) => MapEntry(e.id, e.category)));
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString().replaceFirst('Exception: ', '');
+        _loading = false;
+      });
+    }
+  }
+
+  final Map<String, String> _categoryOf = {};
+
+  /// State chips come from the events themselves
+  List<String> get _indianStates {
+    final states = _events
+        .map((e) => e.state)
+        .where((st) => st != 'Remote / Online' && st != 'Other')
+        .toSet()
+        .toList()
+      ..sort();
+    return ['All India', 'Remote / Online', ...states];
+  }
 
   List<HackathonEvent> get _filteredEvents {
-    return _sampleEvents.where((e) {
+    return _events.where((e) {
       if (_selectedStatus != 'ALL' && e.status != _selectedStatus) {
+        return false;
+      }
+      if (_selectedCategory != 'All' && _categoryOf[e.id] != _selectedCategory) {
         return false;
       }
       if (_selectedState != 'All India') {
@@ -246,7 +216,7 @@ class _EventsScreenState extends State<EventsScreen> {
                         decoration: BoxDecoration(
                           color: (isDark
                                   ? AppTheme.darkPrimary
-                                  : (event.status == 'ONGOING'
+                                  : (event.status == 'OPEN'
                                       ? const Color(0xFF00E676)
                                       : const Color(0xFF18D8D0)))
                               .withValues(alpha: 0.15),
@@ -254,7 +224,7 @@ class _EventsScreenState extends State<EventsScreen> {
                           border: Border.all(
                             color: isDark
                                 ? AppTheme.darkPrimary
-                                : (event.status == 'ONGOING'
+                                : (event.status == 'OPEN'
                                     ? const Color(0xFF00E676)
                                     : const Color(0xFF18D8D0)),
                             width: 1,
@@ -265,7 +235,7 @@ class _EventsScreenState extends State<EventsScreen> {
                           style: TextStyle(
                             color: isDark
                                 ? AppTheme.darkPrimary
-                                : (event.status == 'ONGOING'
+                                : (event.status == 'OPEN'
                                     ? const Color(0xFF00E676)
                                     : AppTheme.lightPrimary),
                             fontWeight: FontWeight.bold,
@@ -356,7 +326,7 @@ class _EventsScreenState extends State<EventsScreen> {
                           isDark,
                           Icons.location_on_rounded,
                           'State / Mode',
-                          '${event.state} (${event.mode})',
+                          event.state == 'Remote / Online' ? 'Online' : '${event.state} (${event.mode})',
                           const Color(0xFF1769D5),
                         ),
                       ),
@@ -499,7 +469,7 @@ class _EventsScreenState extends State<EventsScreen> {
                             decoration: BoxDecoration(
                               color: (isDark
                                       ? AppTheme.darkPrimary
-                                      : (event.status == 'ONGOING'
+                                      : (event.status == 'OPEN'
                                           ? const Color(0xFF00E676)
                                           : const Color(0xFF18D8D0)))
                                   .withValues(alpha: 0.15),
@@ -507,7 +477,7 @@ class _EventsScreenState extends State<EventsScreen> {
                               border: Border.all(
                                 color: isDark
                                     ? AppTheme.darkPrimary
-                                    : (event.status == 'ONGOING'
+                                    : (event.status == 'OPEN'
                                         ? const Color(0xFF00E676)
                                         : const Color(0xFF18D8D0)),
                                 width: 1,
@@ -552,6 +522,7 @@ class _EventsScreenState extends State<EventsScreen> {
                   ),
                   const SizedBox(height: 20),
 
+                  if (event.contactEmail.isNotEmpty || event.contactPhone.isNotEmpty) ...[
                   Text(
                     'Contact & Support',
                     style: TextStyle(
@@ -607,7 +578,7 @@ class _EventsScreenState extends State<EventsScreen> {
                     ],
                   ),
                   const SizedBox(height: 28),
-
+                  ],
                   GestureDetector(
                     onTap: () async {
                       final uri = Uri.parse(event.websiteUrl);
@@ -643,7 +614,7 @@ class _EventsScreenState extends State<EventsScreen> {
                           Icon(Icons.launch_rounded, color: Colors.white, size: 18),
                           SizedBox(width: 8),
                           Text(
-                            'Visit Official Website & Register',
+                            'Register on Official Page',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 15,
@@ -793,8 +764,10 @@ class _EventsScreenState extends State<EventsScreen> {
                   ),
                   const SizedBox(height: 14),
 
-                  Row(
-                    children: ['ALL', 'ONGOING', 'UPCOMING'].map((status) {
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                    children: ['ALL', 'OPEN', 'CLOSING SOON', 'UPCOMING'].map((status) {
                       final isSelected = _selectedStatus == status;
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
@@ -841,7 +814,58 @@ class _EventsScreenState extends State<EventsScreen> {
                       );
                     }).toList(),
                   ),
+                  ),
                   const SizedBox(height: 12),
+
+                  // Category chips (same style as the state chips)
+                  SizedBox(
+                    height: 36,
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _categories.length,
+                      itemBuilder: (context, index) {
+                        final cat = _categories[index];
+                        final isSelected = _selectedCategory == cat;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: GestureDetector(
+                            onTap: () => setState(() => _selectedCategory = cat),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? (isDark
+                                          ? const Color(0xFF18D8D0).withValues(alpha: 0.25)
+                                          : const Color(0xFF006A66).withValues(alpha: 0.15))
+                                    : (isDark
+                                          ? const Color(0xFF0E2036).withValues(alpha: 0.5)
+                                          : Colors.white.withValues(alpha: 0.7)),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? (isDark ? const Color(0xFF4EF5EC) : const Color(0xFF18D8D0))
+                                      : Colors.transparent,
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: Text(
+                                cat == 'All' ? 'All types' : '${cat}s',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                  color: isSelected
+                                      ? (isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary)
+                                      : (isDark ? AppTheme.darkOnSurfaceVariant : AppTheme.lightOnSurfaceVariant),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
 
                   SizedBox(
                     height: 36,
@@ -906,7 +930,50 @@ class _EventsScreenState extends State<EventsScreen> {
             ),
 
             Expanded(
-              child: events.isEmpty
+              child: _loading
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(
+                            color: isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary,
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Loading live events...\n(first load can take up to a minute)',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: isDark ? AppTheme.darkOnSurfaceVariant : AppTheme.lightOnSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : _error != null && _events.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.cloud_off_rounded,
+                            size: 44,
+                            color: (isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary).withValues(alpha: 0.6),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            "Couldn't load live events",
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          ElevatedButton(onPressed: _loadEvents, child: const Text('Try again')),
+                        ],
+                      ),
+                    )
+                  : events.isEmpty
                   ? Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -920,7 +987,7 @@ class _EventsScreenState extends State<EventsScreen> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'No hackathons found in $_selectedState',
+                            'No events found in $_selectedState',
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
                               color: isDark
@@ -931,16 +998,20 @@ class _EventsScreenState extends State<EventsScreen> {
                         ],
                       ),
                     )
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 6,
+                  : RefreshIndicator(
+                      onRefresh: _loadEvents,
+                      child: ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
+                        itemCount: events.length,
+                        itemBuilder: (context, index) {
+                          final event = events[index];
+                          return _buildHackathonCard(event, isDark);
+                        },
                       ),
-                      itemCount: events.length,
-                      itemBuilder: (context, index) {
-                        final event = events[index];
-                        return _buildHackathonCard(event, isDark);
-                      },
                     ),
             ),
           ],
@@ -971,12 +1042,12 @@ class _EventsScreenState extends State<EventsScreen> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: event.status == 'ONGOING'
+                    color: event.status == 'OPEN'
                         ? const Color(0xFF00E676).withValues(alpha: 0.15)
                         : const Color(0xFF18D8D0).withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: event.status == 'ONGOING'
+                      color: event.status == 'OPEN'
                           ? const Color(0xFF00E676)
                           : const Color(0xFF18D8D0),
                       width: 1,
@@ -985,7 +1056,7 @@ class _EventsScreenState extends State<EventsScreen> {
                   child: Text(
                     event.status,
                     style: TextStyle(
-                      color: event.status == 'ONGOING'
+                      color: event.status == 'OPEN'
                           ? const Color(0xFF00E676)
                           : (isDark
                                 ? AppTheme.darkPrimary
@@ -1010,7 +1081,7 @@ class _EventsScreenState extends State<EventsScreen> {
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
-                          '${event.state} (${event.mode})',
+                          event.state == 'Remote / Online' ? 'Online' : '${event.state} (${event.mode})',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1096,7 +1167,7 @@ class _EventsScreenState extends State<EventsScreen> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      event.startDate.split(' - ')[0],
+                      event.cardDate.isNotEmpty ? event.cardDate : event.startDate.split(' - ')[0],
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark
