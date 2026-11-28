@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
@@ -58,8 +59,10 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     final postProvider = Provider.of<PostProvider>(context);
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      // A see-through page shows black in light theme
+      backgroundColor: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
       appBar: AppBar(
+        systemOverlayStyle: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         title: Text(
           'Create Post',
           style: TextStyle(

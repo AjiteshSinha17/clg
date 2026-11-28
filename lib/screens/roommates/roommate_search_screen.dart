@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -121,8 +122,11 @@ class _RoommateSearchScreenState extends State<RoommateSearchScreen> {
 
     final primaryColor = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+      // A see-through page shows black in light theme
+      backgroundColor: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
       body: SafeArea(
         child: Column(
           children: [
@@ -341,6 +345,7 @@ class _RoommateSearchScreenState extends State<RoommateSearchScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 }

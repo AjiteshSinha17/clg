@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 
@@ -19,7 +20,8 @@ class NotificationsScreen extends StatelessWidget {
 
     if (user == null) {
       return Scaffold(
-        backgroundColor: Colors.transparent,
+        // A see-through page shows black in light theme
+        backgroundColor: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
         body: Center(
           child: Text(
             'Please login to view notifications',
@@ -39,8 +41,10 @@ class NotificationsScreen extends StatelessWidget {
         .snapshots();
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      // A see-through page shows black in light theme
+      backgroundColor: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
       appBar: AppBar(
+        systemOverlayStyle: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         title: Text(
           'Notifications',
           style: TextStyle(

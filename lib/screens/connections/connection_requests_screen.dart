@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -21,8 +22,10 @@ class ConnectionRequestsScreen extends StatelessWidget {
     final connectionService = ConnectionService();
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      // A see-through page shows black in light theme
+      backgroundColor: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
       appBar: AppBar(
+        systemOverlayStyle: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         title: Text(
           'Connection Requests',
           style: TextStyle(

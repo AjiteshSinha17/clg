@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'dart:ui';
 import 'package:provider/provider.dart';
@@ -123,10 +124,11 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
 
     return Scaffold(
       extendBodyBehindAppBar: true,
+      backgroundColor: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
       body: Stack(
         children: [
-          // Background image with overlay
-          Positioned.fill(
+          // Background image with overlay (dark theme only - unreadable in light)
+          if (isDark) Positioned.fill(
             child: ColorFiltered(
               colorFilter: ColorFilter.mode(
                 Colors.black.withValues(alpha: isDark ? 0.4 : 0.2),
@@ -147,6 +149,7 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
             child: AppBar(
               title: Text(profile.name),
               backgroundColor: Colors.transparent,
+              systemOverlayStyle: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
               elevation: 0,
               actions: [
                 if (profile.verificationStatus == 'verified')
@@ -174,19 +177,23 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
                         decoration: BoxDecoration(
                           color: isDark
                               ? Colors.white.withValues(alpha: 0.08)
-                              : Colors.white.withValues(alpha: 0.75),
+                              : AppTheme.lightContainer,
                           borderRadius: BorderRadius.circular(28),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            width: 1.5,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.25),
-                              blurRadius: 18,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
+                          border: isDark
+                              ? Border.all(
+                                  color: Colors.white.withValues(alpha: 0.2),
+                                  width: 1.5,
+                                )
+                              : AppTheme.glassBorderLight,
+                          boxShadow: isDark
+                              ? [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.25),
+                                    blurRadius: 18,
+                                    offset: const Offset(0, 8),
+                                  ),
+                                ]
+                              : null,
                         ),
                         child: Padding(
                           padding: const EdgeInsets.all(20.0),
@@ -231,7 +238,10 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodyMedium
-                                          ?.copyWith(color: Colors.grey[400]),
+                                          ?.copyWith(
+                                              color: isDark
+                                                  ? Colors.grey[400]
+                                                  : AppTheme.lightOnSurfaceVariant),
                                       textAlign: TextAlign.center,
                                     ),
                                   ],
@@ -274,7 +284,7 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
                                       label: Text(tag),
                                       backgroundColor: isDark
                                           ? Colors.white10
-                                          : Colors.black12,
+                                          : AppTheme.lightContainerHigh,
                                     );
                                   }).toList(),
                                 ),
@@ -336,7 +346,8 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
           height: 20,
           child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
         ),
-        backgroundColor: isDark ? AppTheme.mountainGold : AppTheme.mountainOrange,
+        backgroundColor: isDark ? AppTheme.mountainGold : AppTheme.lightPrimary,
+        foregroundColor: isDark ? null : Colors.white,
       );
     }
 
@@ -351,7 +362,8 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
               )
             : const Icon(Icons.chat),
-        backgroundColor: isDark ? AppTheme.mountainGold : AppTheme.mountainOrange,
+        backgroundColor: isDark ? AppTheme.mountainGold : AppTheme.lightPrimary,
+        foregroundColor: isDark ? null : Colors.white,
       );
     }
 
@@ -385,7 +397,8 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(Icons.chat),
-            backgroundColor: isDark ? AppTheme.mountainGold : AppTheme.mountainOrange,
+            backgroundColor: isDark ? AppTheme.mountainGold : AppTheme.lightPrimary,
+        foregroundColor: isDark ? null : Colors.white,
           ),
         ],
       );
@@ -401,7 +414,8 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
             )
           : const Icon(Icons.chat),
-      backgroundColor: isDark ? AppTheme.mountainGold : AppTheme.mountainOrange,
+      backgroundColor: isDark ? AppTheme.mountainGold : AppTheme.lightPrimary,
+        foregroundColor: isDark ? null : Colors.white,
     );
   }
 
@@ -441,7 +455,11 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
       padding: const EdgeInsets.symmetric(vertical: 4.0),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: Colors.grey),
+          Icon(
+            icon,
+            size: 20,
+            color: Theme.of(context).brightness == Brightness.dark ? Colors.grey : AppTheme.lightPrimary,
+          ),
           const SizedBox(width: 8),
           Text(text, style: Theme.of(context).textTheme.bodyLarge),
         ],

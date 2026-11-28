@@ -59,8 +59,8 @@ class RoommateCard extends StatelessWidget {
                         profile.name.isNotEmpty
                             ? profile.name[0].toUpperCase()
                             : '?',
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: isDark ? Colors.white : AppTheme.lightPrimary,
                           fontSize: 22,
                           fontWeight: FontWeight.bold,
                         ),
