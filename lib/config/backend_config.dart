@@ -5,3 +5,12 @@ class BackendConfig {
       String.fromEnvironment('CLGJONE_SERVER_URL', defaultValue: '');
 }
 
+
+/// ClgJone website API (Render) - clubs, join requests. Same server the website uses.
+/// Override with `--dart-define=CLGJONE_API_URL=https://...` if it ever moves.
+class ClgJoneApiConfig {
+  static const String baseUrl = String.fromEnvironment(
+    'CLGJONE_API_URL',
+    defaultValue: 'https://clgjone-api.onrender.com',
+  );
+}

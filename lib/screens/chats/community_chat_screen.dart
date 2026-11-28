@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -14,13 +15,30 @@ import '../../models/user.dart';
 import '../../screens/roommates/roommate_detail_screen.dart';
 import '../../services/community_chat_service.dart';
 import '../../services/download_service.dart';
+import '../../services/safety_service.dart';
+import '../../utils/chat_moderation.dart';
+import '../../widgets/message_actions_sheet.dart';
 import '../../services/storage_service.dart';
 import '../../utils/read_file_bytes.dart';
 import '../../utils/timestamp_utils.dart';
 import '../../widgets/full_screen_image_viewer.dart';
 
 class CommunityChatScreen extends StatefulWidget {
-  const CommunityChatScreen({super.key});
+  /// community_rooms/{roomId}: "global" = Public chat, otherwise a club's room.
+  final String roomId;
+
+  /// Public chat: block abusive words + 2 second gap between messages.
+  final bool moderated;
+
+  /// Shown when opened as its own page (club chat).
+  final String? title;
+
+  const CommunityChatScreen({
+    super.key,
+    this.roomId = CommunityChatService.globalRoomId,
+    this.moderated = true,
+    this.title,
+  });
 
   @override
   State<CommunityChatScreen> createState() => _CommunityChatScreenState();
@@ -31,21 +49,56 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
   final ScrollController _scrollController = ScrollController();
   final CommunityChatService _service = CommunityChatService();
   final StorageService _storageService = StorageService();
+  final SafetyService _safety = SafetyService();
   bool _uploading = false;
+  DateTime _lastSentAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Set<String> _blockedUsers = {};
+  StreamSubscription<Set<String>>? _blockedSub;
+
+  String get _roomId => widget.roomId;
+  bool get _isPublic => _roomId == CommunityChatService.globalRoomId;
+
+  @override
+  void initState() {
+    super.initState();
+    _blockedSub = _safety.blockedUsersStream().listen((set) {
+      if (mounted) setState(() => _blockedUsers = set);
+    });
+  }
 
   @override
   void dispose() {
+    _blockedSub?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
+  void _showSnack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
   Future<void> _send() async {
     final content = _messageController.text.trim();
     if (content.isEmpty) return;
+    if (widget.moderated) {
+      // Text stays in the box so it can be fixed
+      final problem = checkPublicMessage(content);
+      if (problem != null) {
+        _showSnack(problem);
+        return;
+      }
+      final wait = publicChatCooldown - DateTime.now().difference(_lastSentAt);
+      if (wait > Duration.zero) {
+        _showSnack('Slow down - wait ${(wait.inMilliseconds / 1000).ceil()}s before sending again.');
+        return;
+      }
+      _lastSentAt = DateTime.now();
+    }
     _messageController.clear();
     try {
-      await _service.sendMessage(content);
+      await _service.sendMessage(content, roomId: _roomId);
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
@@ -123,12 +176,12 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
     try {
       final bytes = await file.readAsBytes();
       final url = await _storageService.uploadCommunityChatImage(
-        CommunityChatService.globalRoomId,
+        _roomId,
         auth.FirebaseAuth.instance.currentUser!.uid,
         bytes,
         fileName: file.name,
       );
-      await _service.sendMediaMessage('image', url, fileName: file.name);
+      await _service.sendMediaMessage('image', url, fileName: file.name, roomId: _roomId);
       _scrollToBottom();
       if (mounted) {
         ScaffoldMessenger.of(
@@ -174,12 +227,12 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
     setState(() => _uploading = true);
     try {
       final url = await _storageService.uploadCommunityChatPdf(
-        CommunityChatService.globalRoomId,
+        _roomId,
         auth.FirebaseAuth.instance.currentUser!.uid,
         bytes,
         fileName: platformFile.name,
       );
-      await _service.sendMediaMessage('pdf', url, fileName: platformFile.name);
+      await _service.sendMediaMessage('pdf', url, fileName: platformFile.name, roomId: _roomId);
       _scrollToBottom();
       if (mounted) {
         ScaffoldMessenger.of(
@@ -218,7 +271,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
             ),
             Expanded(
               child: StreamBuilder<List<ChatMedia>>(
-                stream: _service.getMediaStream(),
+                stream: _service.getMediaStream(roomId: _roomId),
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(child: CircularProgressIndicator());
@@ -345,41 +398,43 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
     }
   }
 
-  void _showMessageOptions(Message message) {
-    if (message.isDeleted) return;
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (message.type == MessageType.text)
-              ListTile(
-                leading: const Icon(Icons.edit_rounded),
-                title: const Text('Edit message'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _showEditMessageDialog(message);
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent),
-              title: const Text(
-                'Delete for everyone',
-                style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                _deleteMessageConfirm(message);
-              },
-            ),
-          ],
-        ),
-      ),
+  void _showMessageOptions(Message message, bool isMe) {
+    showMessageActionsSheet(
+      context,
+      message: message,
+      isMe: isMe,
+      onEdit: () => _showEditMessageDialog(message),
+      onDelete: () => _deleteMessageConfirm(message),
+      onReport: () => _reportMessage(message),
+      onBlock: () => _blockSender(message),
+      blockLabel: 'Block ${message.senderName}',
     );
+  }
+
+  Future<void> _reportMessage(Message message) async {
+    final reason = await askReportReason(context);
+    if (reason == null) return;
+    try {
+      await _safety.reportMessage(
+        message: message,
+        where: _isPublic ? 'public' : 'club',
+        roomOrChatId: _roomId,
+        reason: reason,
+      );
+      _showSnack('Thanks - this message will be reviewed.');
+    } catch (e) {
+      _showSnack('Could not send report: $e');
+    }
+  }
+
+  Future<void> _blockSender(Message message) async {
+    if (!await confirmBlock(context, message.senderName)) return;
+    try {
+      await _safety.blockUser(message.senderId);
+      _showSnack('${message.senderName} blocked. Their messages are hidden.');
+    } catch (e) {
+      _showSnack('Could not block: $e');
+    }
   }
 
   void _showEditMessageDialog(Message message) {
@@ -406,9 +461,21 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
               if (newContent.isNotEmpty && newContent != message.content) {
                 final navContext = Navigator.of(context);
                 final scaffoldContext = ScaffoldMessenger.of(context);
+                if (!canEditMessage(message, true)) {
+                  navContext.pop();
+                  scaffoldContext.showSnackBar(const SnackBar(
+                    content: Text('Messages can only be edited for 2 minutes after sending.'),
+                  ));
+                  return;
+                }
+                final problem = widget.moderated ? checkPublicMessage(newContent) : null;
+                if (problem != null) {
+                  scaffoldContext.showSnackBar(SnackBar(content: Text(problem)));
+                  return;
+                }
                 navContext.pop();
                 try {
-                  await _service.editMessage(message.id, newContent);
+                  await _service.editMessage(message.id, newContent, roomId: _roomId);
                 } catch (e) {
                   scaffoldContext.showSnackBar(
                     SnackBar(content: Text('Failed to edit message: $e')),
@@ -429,7 +496,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Delete for everyone?'),
         content: const Text(
-          'This message will be deleted for everyone in community chat.',
+          'This message will be deleted for everyone in this chat.',
         ),
         actions: [
           TextButton(
@@ -446,7 +513,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
               final scaffoldContext = ScaffoldMessenger.of(context);
               navContext.pop();
               try {
-                await _service.deleteMessageForEveryone(message.id);
+                await _service.deleteMessageForEveryone(message.id, roomId: _roomId);
               } catch (e) {
                 scaffoldContext.showSnackBar(
                   SnackBar(content: Text('Failed to delete message: $e')),
@@ -469,7 +536,8 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
     }
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: widget.title == null ? Colors.transparent : null,
+      appBar: widget.title == null ? null : AppBar(title: Text(widget.title!)),
       body: Column(
         children: [
           if (_uploading)
@@ -479,7 +547,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
             ),
           Expanded(
             child: StreamBuilder<List<Message>>(
-              stream: _service.getMessagesStream(),
+              stream: _service.getMessagesStream(roomId: _roomId),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return Center(
@@ -489,7 +557,10 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
                 if (snapshot.hasError) {
                   return Center(child: Text('Error: ${snapshot.error}'));
                 }
-                final messages = snapshot.data ?? [];
+                // Hide messages from people I blocked
+                final messages = (snapshot.data ?? [])
+                    .where((m) => !_blockedUsers.contains(m.senderId))
+                    .toList();
                 if (messages.isEmpty) {
                   return const Center(
                     child: Text('No messages yet. Start the conversation!'),
@@ -510,7 +581,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
                       onOpenImage: _openImage,
                       onDownloadFile: _downloadFile,
                       onTapSender: () => _openUserProfile(m.senderId),
-                      onLongPress: () => _showMessageOptions(m),
+                      onLongPress: () => _showMessageOptions(m, isMe),
                     );
                   },
                 );
@@ -550,7 +621,7 @@ class _CommunityChatScreenState extends State<CommunityChatScreen> {
                 child: TextField(
                   controller: _messageController,
                   decoration: InputDecoration(
-                    hintText: 'Share with community...',
+                    hintText: _isPublic ? 'Message everyone...' : 'Message the club...',
                     hintStyle: TextStyle(
                       color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
                       fontSize: 14,

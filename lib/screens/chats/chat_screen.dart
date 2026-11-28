@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -13,6 +14,8 @@ import '../../models/message.dart';
 import '../../models/user.dart';
 import '../../services/chat_service.dart';
 import '../../services/download_service.dart';
+import '../../services/safety_service.dart';
+import '../../widgets/message_actions_sheet.dart';
 import '../../services/storage_service.dart';
 import '../../utils/read_file_bytes.dart';
 import '../../utils/timestamp_utils.dart';
@@ -33,16 +36,66 @@ class _ChatScreenState extends State<ChatScreen> {
   final ChatService _chatService = ChatService();
   final StorageService _storageService = StorageService();
   final ScrollController _scrollController = ScrollController();
+  final SafetyService _safety = SafetyService();
   bool _uploading = false;
+  bool _iBlocked = false; // I blocked them
+  bool _blockedMe = false; // they blocked me
+  StreamSubscription<Set<String>>? _myBlocksSub;
+  StreamSubscription<bool>? _theirBlockSub;
 
   @override
   void initState() {
     super.initState();
     _chatService.markChatRead(widget.chatId);
+    _myBlocksSub = _safety.blockedUsersStream().listen((set) {
+      if (mounted) setState(() => _iBlocked = set.contains(widget.otherUser.uid));
+    });
+    _theirBlockSub = _safety.isBlockedByStream(widget.otherUser.uid).listen((v) {
+      if (mounted) setState(() => _blockedMe = v);
+    });
+  }
+
+  void _showSnack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _reportMessage(Message message) async {
+    final reason = await askReportReason(context);
+    if (reason == null) return;
+    try {
+      await _safety.reportMessage(
+        message: message,
+        where: 'personal',
+        roomOrChatId: widget.chatId,
+        reason: reason,
+      );
+      _showSnack('Thanks - this message will be reviewed.');
+    } catch (e) {
+      _showSnack('Could not send report: $e');
+    }
+  }
+
+  Future<void> _toggleBlock() async {
+    final name = widget.otherUser.name;
+    try {
+      if (_iBlocked) {
+        await _safety.unblockUser(widget.otherUser.uid);
+        _showSnack('$name unblocked.');
+      } else {
+        if (!await confirmBlock(context, name)) return;
+        await _safety.blockUser(widget.otherUser.uid);
+        _showSnack('$name blocked.');
+      }
+    } catch (e) {
+      _showSnack('Could not update block: $e');
+    }
   }
 
   @override
   void dispose() {
+    _myBlocksSub?.cancel();
+    _theirBlockSub?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -403,40 +456,16 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _showMessageOptions(Message message) {
-    if (message.isDeleted) return;
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (message.type == MessageType.text)
-              ListTile(
-                leading: const Icon(Icons.edit_rounded),
-                title: const Text('Edit message'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _showEditMessageDialog(message);
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent),
-              title: const Text(
-                'Delete for everyone',
-                style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                _deleteMessageConfirm(message);
-              },
-            ),
-          ],
-        ),
-      ),
+  void _showMessageOptions(Message message, bool isMe) {
+    showMessageActionsSheet(
+      context,
+      message: message,
+      isMe: isMe,
+      onEdit: () => _showEditMessageDialog(message),
+      onDelete: () => _deleteMessageConfirm(message),
+      onReport: () => _reportMessage(message),
+      onBlock: _iBlocked ? null : _toggleBlock,
+      blockLabel: 'Block ${widget.otherUser.name}',
     );
   }
 
@@ -465,6 +494,10 @@ class _ChatScreenState extends State<ChatScreen> {
               final newContent = editController.text.trim();
               if (newContent.isNotEmpty && newContent != message.content) {
                 Navigator.pop(context);
+                if (!canEditMessage(message, true)) {
+                  _showSnack('Messages can only be edited for 2 minutes after sending.');
+                  return;
+                }
                 try {
                   await _chatService.editMessage(
                     widget.chatId,
@@ -472,11 +505,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     newContent,
                   );
                 } catch (e) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Failed to edit message: $e')),
-                    );
-                  }
+                  _showSnack('Failed to edit message: $e');
                 }
               }
             },
@@ -513,11 +542,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   message.id,
                 );
               } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Failed to delete message: $e')),
-                  );
-                }
+                _showSnack('Failed to delete message: $e');
               }
             },
             child: const Text('Delete'),
@@ -630,6 +655,28 @@ class _ChatScreenState extends State<ChatScreen> {
                     onPressed: _showDownloads,
                     tooltip: 'Downloads',
                   ),
+                  PopupMenuButton<String>(
+                    icon: Icon(Icons.more_vert_rounded, color: colorScheme.onSurface),
+                    onSelected: (v) {
+                      if (v == 'block') _toggleBlock();
+                    },
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: 'block',
+                        child: Row(
+                          children: [
+                            Icon(
+                              _iBlocked ? Icons.lock_open_rounded : Icons.block_rounded,
+                              color: Colors.redAccent,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(_iBlocked ? 'Unblock' : 'Block'),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -703,7 +750,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       onOpenUrl: _openUrl,
                       onOpenImage: _openImage,
                       onDownloadFile: _downloadFile,
-                      onLongPress: () => _showMessageOptions(message),
+                      onLongPress: () => _showMessageOptions(message, isMe),
                     );
                   },
                 );
@@ -719,6 +766,33 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _buildMessageInput() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colorScheme = Theme.of(context).colorScheme;
+
+    if (_iBlocked || _blockedMe) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+        color: isDark ? AppTheme.darkSurface : colorScheme.surfaceContainer,
+        child: SafeArea(
+          top: false,
+          child: Row(
+            children: [
+              Icon(Icons.block_rounded, color: colorScheme.onSurfaceVariant, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _iBlocked
+                      ? 'You blocked ${widget.otherUser.name}.'
+                      : "You can't reply to this conversation.",
+                  style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 13),
+                ),
+              ),
+              if (_iBlocked)
+                TextButton(onPressed: _toggleBlock, child: const Text('Unblock')),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),

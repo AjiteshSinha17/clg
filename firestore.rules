@@ -1,4 +1,22 @@
-rules_version='2'
+rules_version = '2';
+
+// ============================================================================
+// ClgJone - SINGLE shared Firestore ruleset for the mobile app (Flutter, clg)
+// and the website (React, ClgJone). Both apps use Firebase project "clgjone".
+//
+// Source of truth: this file in the clg (mobile) repo. Deploy ONLY from here:
+//   firebase deploy --only firestore:rules
+// Do NOT keep or deploy a separate firestore.rules from the website repo -
+// every deploy replaces the whole ruleset for both apps.
+//
+// Everything above the "Added from the website rules" marker is the mobile
+// ruleset, with these changes: chats/*/messages create now requires the
+// sender to be a participant; connection_requests is limited to the two
+// users involved; and in both private and community chats, only the sender
+// of a message can edit (within 2 minutes) or delete it; a blocked user
+// can't send 1:1 messages to the person who blocked them. Below the marker: collections that only the website had a
+// rule for (events, legacy top-level notifications).
+// ============================================================================
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -9,6 +27,38 @@ service cloud.firestore {
     
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Message edit/delete: only the person who SENT the message.
+    // (The project owner can still edit/delete anything from the Firebase
+    //  Console or server code - rules never apply there.)
+    function isMessageSender() {
+      return isAuthenticated() && resource.data.senderId == request.auth.uid;
+    }
+
+    // The sender may:
+    //  - EDIT the text, only within 2 minutes of sending
+    //  - DELETE for everyone at any time (marks isDeleted and removes the
+    //    file link, which is what the mobile app does)
+    // Never who sent it, when, or which chat it belongs to.
+    function isAllowedMessageEdit() {
+      let keys = request.resource.data.diff(resource.data).affectedKeys();
+      return (
+          request.resource.data.get('isDeleted', false) == true
+          && keys.hasOnly(['content', 'isEdited', 'editedAt', 'isDeleted', 'deletedAt',
+                           'fileUrl', 'imageUrl', 'fileName'])
+        ) || (
+          keys.hasOnly(['content', 'isEdited', 'editedAt'])
+          && request.time < resource.data.timestamp + duration.value(2, 'm')
+        );
+    }
+
+    // Block: a person on the receiver's blockedUsers list can't message them.
+    function isBlockedByReceiver() {
+      let receiverId = request.resource.data.get('receiverId', '');
+      return receiverId != ''
+        && exists(/databases/$(database)/documents/users/$(receiverId))
+        && request.auth.uid in get(/databases/$(database)/documents/users/$(receiverId)).data.get('blockedUsers', []);
     }
 
     // 1. USERS COLLECTION
@@ -79,8 +129,14 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow read: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
-        allow create: if isAuthenticated() && request.resource.data.senderId == request.auth.uid;
-        allow update, delete: if false;
+        // Sender must be themselves AND a participant of this chat
+        allow create: if isAuthenticated()
+          && request.resource.data.senderId == request.auth.uid
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants
+          && !isBlockedByReceiver();
+        // Only the sender can edit or delete their own message
+        allow update: if isMessageSender() && isAllowedMessageEdit();
+        allow delete: if isMessageSender();
       }
     }
 
@@ -93,7 +149,9 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if isAuthenticated();
         allow create: if isAuthenticated() && request.resource.data.senderId == request.auth.uid;
-        allow update, delete: if false;
+        // Only the sender can edit or delete their own message
+        allow update: if isMessageSender() && isAllowedMessageEdit();
+        allow delete: if isMessageSender();
       }
     }
 
@@ -125,13 +183,77 @@ service cloud.firestore {
     }
 
     // Connection requests
+    // Only the two users involved can see or touch a request.
     match /connection_requests/{requestId} {
-      allow read, write: if isAuthenticated();
+      function isParty() {
+        return isAuthenticated() && (
+          resource.data.fromUserId == request.auth.uid ||
+          resource.data.toUserId == request.auth.uid
+        );
+      }
+
+      allow read: if isParty();
+
+      // Send: from yourself, to someone else, always starts as pending
+      allow create: if isAuthenticated()
+        && request.resource.data.fromUserId == request.auth.uid
+        && request.resource.data.toUserId is string
+        && request.resource.data.toUserId != request.auth.uid
+        && request.resource.data.status == 'pending';
+
+      // Accept / reject: only the receiver, only while pending,
+      // and only status + updatedAt may change
+      allow update: if isAuthenticated()
+        && resource.data.toUserId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['accepted', 'rejected']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isParty();
     }
 
     // Notification markers (used by Render server)
     match /notification_markers/{markerId} {
       allow read, write: if isAuthenticated();
+    }
+
+    // ------------------------------------------------------------------------
+    // Added from the website rules
+    // ------------------------------------------------------------------------
+
+    // 12. EVENTS (website creates/RSVPs; mobile events screen should read here)
+    match /events/{eventId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.organizerId == request.auth.uid;
+      // Any signed-in user may update so they can RSVP (attendees array)
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated() && resource.data.organizerId == request.auth.uid;
+    }
+
+    // 13. LEGACY top-level NOTIFICATIONS (old website backend).
+    // Current notifications live in users/{userId}/notifications (section 1).
+    // Remove this block once nothing writes to top-level /notifications.
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.user == request.auth.uid
+      );
+      allow create: if isAuthenticated();
+      allow update, delete: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.user == request.auth.uid
+      );
+    }
+
+    // 14. REPORTS (website "Report" on Public Chat messages).
+    // Anyone signed in can file a report as themselves; nobody can read or
+    // change reports from the apps (review them in the Firebase console).
+    match /reports/{reportId} {
+      allow create: if isAuthenticated()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 500;
+      allow read, update, delete: if false;
     }
   }
 }

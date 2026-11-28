@@ -6,6 +6,7 @@ import '../../state/theme_provider.dart';
 import '../../config/theme.dart';
 import 'chats_list_screen.dart';
 import 'community_chat_screen.dart';
+import 'clubs_screen.dart';
 
 class ChatsWrapperScreen extends StatefulWidget {
   const ChatsWrapperScreen({super.key});
@@ -20,10 +21,12 @@ class _ChatsWrapperScreenState extends State<ChatsWrapperScreen>
 
   int _index = 0;
 
+  static const _tabs = ['Personal', 'Public', 'Clubs'];
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: _tabs.length, vsync: this);
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging) {
         setState(() => _index = _tabController.index);
@@ -61,90 +64,73 @@ class _ChatsWrapperScreenState extends State<ChatsWrapperScreen>
                     : Colors.black.withValues(alpha: 0.06),
               ),
             ),
-            child: Stack(
-              children: [
-                AnimatedAlign(
-                  alignment: _index == 0
-                      ? Alignment.centerLeft
-                      : Alignment.centerRight,
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeInOut,
-                  child: Container(
-                    width: MediaQuery.of(context).size.width * 0.5 - 32,
-                    margin: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? AppTheme.darkAquaticBg
-                          : AppTheme.lightPrimaryContainer,
-                      borderRadius: BorderRadius.circular(21),
-                      border: isDark
-                          ? Border.all(color: AppTheme.goldenBorder, width: 1.5)
-                          : null,
-                      boxShadow: [
-                        BoxShadow(
-                          color: (isDark ? AppTheme.goldenBorder : AppTheme.aquaGlow)
-                              .withValues(alpha: isDark ? 0.35 : 0.20),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final tabWidth = constraints.maxWidth / _tabs.length;
+                return Stack(
+                  children: [
+                    AnimatedPositioned(
+                      left: tabWidth * _index,
+                      top: 0,
+                      bottom: 0,
+                      width: tabWidth,
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeInOut,
+                      child: Container(
+                        margin: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppTheme.darkAquaticBg
+                              : AppTheme.lightPrimaryContainer,
+                          borderRadius: BorderRadius.circular(21),
+                          border: isDark
+                              ? Border.all(color: AppTheme.goldenBorder, width: 1.5)
+                              : null,
+                          boxShadow: [
+                            BoxShadow(
+                              color: (isDark ? AppTheme.goldenBorder : AppTheme.aquaGlow)
+                                  .withValues(alpha: isDark ? 0.35 : 0.20),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
                         ),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        for (var i = 0; i < _tabs.length; i++)
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                _tabController.animateTo(i);
+                              },
+                              child: Container(
+                                color: Colors.transparent,
+                                alignment: Alignment.center,
+                                child: Text(
+                                  _tabs[i],
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    letterSpacing: 0.2,
+                                    fontWeight: FontWeight.bold,
+                                    color: _index == i
+                                        ? (isDark ? AppTheme.softBeige : Colors.white)
+                                        : (isDark ? AppTheme.darkOnSurfaceVariant : Colors.black54),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          _tabController.animateTo(0);
-                        },
-                        child: Container(
-                          color: Colors.transparent,
-                          alignment: Alignment.center,
-                          child: Text(
-                            'Personal',
-                            style: TextStyle(
-                              fontSize: 15,
-                              letterSpacing: 0.2,
-                              fontWeight: FontWeight.bold,
-                              color: _index == 0
-                                  ? (isDark ? AppTheme.softBeige : Colors.white)
-                                  : (isDark ? AppTheme.darkOnSurfaceVariant : Colors.black54),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          _tabController.animateTo(1);
-                        },
-                        child: Container(
-                          color: Colors.transparent,
-                          alignment: Alignment.center,
-                          child: Text(
-                            'Community',
-                            style: TextStyle(
-                              fontSize: 15,
-                              letterSpacing: 0.2,
-                              fontWeight: FontWeight.bold,
-                              color: _index == 1
-                                  ? (isDark ? AppTheme.softBeige : Colors.white)
-                                  : (isDark ? AppTheme.darkOnSurfaceVariant : Colors.black54),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
                   ],
-                ),
-              ],
+                );
+              },
             ),
           ),
-  
+
           // Tab Content
           Expanded(
             child: AnimatedSwitcher(
@@ -153,7 +139,9 @@ class _ChatsWrapperScreenState extends State<ChatsWrapperScreen>
               switchOutCurve: Curves.easeIn,
               child: _index == 0
                   ? const ChatsListScreen(key: ValueKey('personal'))
-                  : const CommunityChatScreen(key: ValueKey('community')),
+                  : _index == 1
+                      ? const CommunityChatScreen(key: ValueKey('public'))
+                      : const ClubsScreen(key: ValueKey('clubs')),
             ),
           ),
         ],
