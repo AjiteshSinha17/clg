@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -198,6 +199,8 @@ class _EventsScreenState extends State<EventsScreen> {
           decoration: AppTheme.liquidGlassDecoration(
             isDark: isDark,
             radius: 32,
+          ).copyWith(
+            color: isDark ? AppTheme.darkContainer : AppTheme.lightSurface,
           ),
           child: Padding(
             padding: const EdgeInsets.all(24.0),
@@ -217,7 +220,7 @@ class _EventsScreenState extends State<EventsScreen> {
                           color: (isDark
                                   ? AppTheme.darkPrimary
                                   : (event.status == 'OPEN'
-                                      ? const Color(0xFF00E676)
+                                      ? AppTheme.oliveGreen
                                       : const Color(0xFF18D8D0)))
                               .withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(16),
@@ -225,7 +228,7 @@ class _EventsScreenState extends State<EventsScreen> {
                             color: isDark
                                 ? AppTheme.darkPrimary
                                 : (event.status == 'OPEN'
-                                    ? const Color(0xFF00E676)
+                                    ? AppTheme.oliveGreen
                                     : const Color(0xFF18D8D0)),
                             width: 1,
                           ),
@@ -236,7 +239,7 @@ class _EventsScreenState extends State<EventsScreen> {
                             color: isDark
                                 ? AppTheme.darkPrimary
                                 : (event.status == 'OPEN'
-                                    ? const Color(0xFF00E676)
+                                    ? AppTheme.deepOlive
                                     : AppTheme.lightPrimary),
                             fontWeight: FontWeight.bold,
                             fontSize: 12,
@@ -470,7 +473,7 @@ class _EventsScreenState extends State<EventsScreen> {
                               color: (isDark
                                       ? AppTheme.darkPrimary
                                       : (event.status == 'OPEN'
-                                          ? const Color(0xFF00E676)
+                                          ? AppTheme.oliveGreen
                                           : const Color(0xFF18D8D0)))
                                   .withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(12),
@@ -478,7 +481,7 @@ class _EventsScreenState extends State<EventsScreen> {
                                 color: isDark
                                     ? AppTheme.darkPrimary
                                     : (event.status == 'OPEN'
-                                        ? const Color(0xFF00E676)
+                                        ? AppTheme.oliveGreen
                                         : const Color(0xFF18D8D0)),
                                 width: 1,
                               ),
@@ -696,8 +699,11 @@ class _EventsScreenState extends State<EventsScreen> {
     final isDark = themeProvider.themeMode == ThemeMode.dark;
     final events = _filteredEvents;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // Dark clock/battery icons on the light page, light ones on the dark page
+      value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+      backgroundColor: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
       body: SafeArea(
         child: Column(
           children: [
@@ -837,20 +843,20 @@ class _EventsScreenState extends State<EventsScreen> {
                                 color: isSelected
                                     ? (isDark
                                           ? const Color(0xFF18D8D0).withValues(alpha: 0.25)
-                                          : const Color(0xFF006A66).withValues(alpha: 0.15))
+                                          : AppTheme.lightContainerHighest)
                                     : (isDark
                                           ? const Color(0xFF0E2036).withValues(alpha: 0.5)
-                                          : Colors.white.withValues(alpha: 0.7)),
+                                          : AppTheme.lightContainer),
                                 borderRadius: BorderRadius.circular(16),
                                 border: Border.all(
                                   color: isSelected
                                       ? (isDark ? const Color(0xFF4EF5EC) : const Color(0xFF18D8D0))
-                                      : Colors.transparent,
+                                      : (isDark ? Colors.transparent : AppTheme.lightOutline.withValues(alpha: 0.4)),
                                   width: 1.2,
                                 ),
                               ),
                               child: Text(
-                                cat == 'All' ? 'All types' : '${cat}s',
+                                cat == 'All' ? 'All types' : (cat == 'Quiz' ? 'Quizzes' : '${cat}s'),
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
@@ -889,17 +895,17 @@ class _EventsScreenState extends State<EventsScreen> {
                                 color: isSelected
                                     ? (isDark
                                           ? const Color(0xFF18D8D0).withValues(alpha: 0.25)
-                                          : const Color(0xFF006A66).withValues(alpha: 0.15))
+                                          : AppTheme.lightContainerHighest)
                                     : (isDark
                                           ? const Color(0xFF0E2036).withValues(alpha: 0.5)
-                                          : Colors.white.withValues(alpha: 0.7)),
+                                          : AppTheme.lightContainer),
                                 borderRadius: BorderRadius.circular(16),
                                 border: Border.all(
                                   color: isSelected
                                       ? (isDark
                                             ? const Color(0xFF4EF5EC)
                                             : const Color(0xFF18D8D0))
-                                      : Colors.transparent,
+                                      : (isDark ? Colors.transparent : AppTheme.lightOutline.withValues(alpha: 0.4)),
                                   width: 1.2,
                                 ),
                               ),
@@ -1017,6 +1023,7 @@ class _EventsScreenState extends State<EventsScreen> {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -1043,12 +1050,12 @@ class _EventsScreenState extends State<EventsScreen> {
                   ),
                   decoration: BoxDecoration(
                     color: event.status == 'OPEN'
-                        ? const Color(0xFF00E676).withValues(alpha: 0.15)
+                        ? (isDark ? const Color(0xFF00E676) : AppTheme.oliveGreen).withValues(alpha: 0.15)
                         : const Color(0xFF18D8D0).withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: event.status == 'OPEN'
-                          ? const Color(0xFF00E676)
+                          ? (isDark ? const Color(0xFF00E676) : AppTheme.oliveGreen)
                           : const Color(0xFF18D8D0),
                       width: 1,
                     ),
@@ -1057,7 +1064,7 @@ class _EventsScreenState extends State<EventsScreen> {
                     event.status,
                     style: TextStyle(
                       color: event.status == 'OPEN'
-                          ? const Color(0xFF00E676)
+                          ? (isDark ? const Color(0xFF00E676) : AppTheme.deepOlive)
                           : (isDark
                                 ? AppTheme.darkPrimary
                                 : AppTheme.lightPrimary),
@@ -1076,7 +1083,7 @@ class _EventsScreenState extends State<EventsScreen> {
                         size: 14,
                         color: isDark
                             ? AppTheme.darkOutline
-                            : AppTheme.lightOutline,
+                            : AppTheme.lightOnSurfaceVariant,
                       ),
                       const SizedBox(width: 4),
                       Flexible(
@@ -1089,7 +1096,7 @@ class _EventsScreenState extends State<EventsScreen> {
                             fontWeight: FontWeight.w600,
                             color: isDark
                                 ? AppTheme.darkOutline
-                                : AppTheme.lightOutline,
+                                : AppTheme.lightOnSurfaceVariant,
                           ),
                         ),
                       ),

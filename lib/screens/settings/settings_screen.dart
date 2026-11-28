@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import '../../state/auth_provider.dart';
@@ -45,8 +46,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final primaryColor = isDark ? AppTheme.darkPrimary : AppTheme.lightPrimary;
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      // A see-through page shows black in light theme
+      backgroundColor: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
       appBar: AppBar(
+        systemOverlayStyle: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         title: Text(
           'Settings',
           style: TextStyle(

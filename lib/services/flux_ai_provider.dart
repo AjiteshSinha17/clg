@@ -18,6 +18,11 @@ final RegExp _needsLocation = RegExp(
   caseSensitive: false,
 );
 
+class _LocationProblem implements Exception {
+  final String message;
+  const _LocationProblem(this.message);
+}
+
 class FluxAiProvider extends ChangeNotifier {
   FluxAiState _state = const FluxAiState();
 
@@ -85,34 +90,55 @@ class FluxAiProvider extends ChangeNotifier {
     }
   }
 
-  /// Current location, only if the student allows it. Null otherwise.
-  Future<Map<String, double>?> _getLocation() async {
+  static const String _tellMeYourArea =
+      'You can also just tell me your area or college, like **"hostels near Knowledge Park III"**.';
+
+  /// Current location, only if the student allows it.
+  /// Throws a [_LocationProblem] with a message for the student otherwise.
+  Future<Map<String, double>> _getLocation() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      throw const _LocationProblem(
+        "📍 Your phone's **location is off**. Turn it on and ask me again.\n\n$_tellMeYourArea",
+      );
+    }
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.deniedForever) {
+      throw const _LocationProblem(
+        "📍 ClgJone isn't allowed to use your location. You can allow it in "
+        '**Settings > Apps > ClgJone > Permissions > Location**.\n\n$_tellMeYourArea',
+      );
+    }
+    if (permission == LocationPermission.denied) {
+      throw const _LocationProblem("📍 No problem, I won't use your location. $_tellMeYourArea");
+    }
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) return null;
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return null;
-      }
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 10),
+          timeLimit: Duration(seconds: 15),
         ),
       );
       return {'lat': pos.latitude, 'lon': pos.longitude};
     } catch (_) {
-      return null;
+      throw const _LocationProblem("📍 I couldn't get your location right now.\n\n$_tellMeYourArea");
     }
+  }
+
+  /// Flux couldn't be reached. Say so clearly; add a saved answer only when one fits.
+  String _offlineReply(String message, [String? reason]) {
+    final notice = '⚠️ **${reason ?? "Flux couldn't answer right now. Check your internet and try again."}**';
+    final saved = _getFallbackResponse(message);
+    if (saved.startsWith('Thanks for your question')) return notice;
+    return '$notice\n\n_Until then, here is a saved answer (not from the AI):_\n\n$saved';
   }
 
   Future<String> _getAiResponse(String message) async {
     try {
       final token = await FirebaseAuth.instance.currentUser?.getIdToken();
-      if (token == null) return _getFallbackResponse(message);
+      if (token == null) return _offlineReply(message, 'Please log in again to use Flux.');
 
       final location = _needsLocation.hasMatch(message) ? await _getLocation() : null;
 
@@ -148,10 +174,13 @@ class FluxAiProvider extends ChangeNotifier {
       if (response.statusCode == 429 && data is Map && data['message'] is String) {
         return '⏳ ${data['message']}';
       }
-      return _getFallbackResponse(message);
+      final serverMessage = data is Map && data['message'] is String ? data['message'] as String : null;
+      return _offlineReply(message, response.statusCode == 503 ? serverMessage : null);
+    } on _LocationProblem catch (problem) {
+      return problem.message;
     } catch (e) {
       if (kDebugMode) print('Flux AI request failed: $e');
-      return _getFallbackResponse(message);
+      return _offlineReply(message);
     }
   }
 
