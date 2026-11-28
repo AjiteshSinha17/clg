@@ -1,13 +1,22 @@
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 
+import '../config/backend_config.dart';
 import '../models/flux_chat_message.dart';
 import 'flux_ai_state.dart';
 
-// NOTE: Do not commit a real key here in production.
-const _openAiApiKey = '';
+// Flux AI runs on the ClgJone server (Google Gemini + tools for hostels,
+// AKTU notes, roadmaps, docs and live events). No AI key is stored in the app.
+
+// Questions that need the student's location (only then do we ask for it)
+final RegExp _needsLocation = RegExp(
+  r'\b(near me|nearby|around me|close to me|my location)\b',
+  caseSensitive: false,
+);
 
 class FluxAiProvider extends ChangeNotifier {
   FluxAiState _state = const FluxAiState();
@@ -26,7 +35,8 @@ class FluxAiProvider extends ChangeNotifier {
       ..._state.messages,
       FluxChatMessage.ai(
         'Hello there! 👋 I am **Flux**, your ClgJone academic assistant.\n\n'
-        'How can I help you today? I can find **AKTU Notes**, generate **Learning Roadmaps**, or provide **Documentation Links**.',
+        'I can find **hostels & PGs near you**, **AKTU notes** by subject code, **roadmaps**, **official docs** and **live college events** - or help with studies and ClgJone.\n\n'
+        "_Powered by Google Gemini (free tier) - please don't share passwords or private details._",
         isMarkdown: true,
       ),
     ];
@@ -75,49 +85,72 @@ class FluxAiProvider extends ChangeNotifier {
     }
   }
 
-  Future<String> _getAiResponse(String message) async {
-    if (_openAiApiKey.isEmpty) {
-      return _getFallbackResponse(message);
-    }
-
+  /// Current location, only if the student allows it. Null otherwise.
+  Future<Map<String, double>?> _getLocation() async {
     try {
-      final response = await http.post(
-        Uri.parse('https://api.openai.com/v1/chat/completions'),
-        headers: {
-          'Authorization': 'Bearer $_openAiApiKey',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'model': 'gpt-4o-mini',
-          'messages': [
-            {
-              'role': 'system',
-              'content':
-                  'You are Flux, an academic assistant inside the ClgJone app. '
-                      'You help with AKTU notes, learning roadmaps, official docs, and GitHub links. '
-                      'Respond concisely using Markdown, bullet points, and emojis as needed.',
-            },
-            {
-              'role': 'user',
-              'content': message,
-            },
-          ],
-          'max_tokens': 500,
-          'temperature': 0.7,
-        }),
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final content =
-            data['choices']?[0]?['message']?['content'] as String?;
-        if (content != null && content.isNotEmpty) {
-          return content;
-        }
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
       }
-
-      return _getFallbackResponse(message);
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return null;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      return {'lat': pos.latitude, 'lon': pos.longitude};
     } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String> _getAiResponse(String message) async {
+    try {
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token == null) return _getFallbackResponse(message);
+
+      final location = _needsLocation.hasMatch(message) ? await _getLocation() : null;
+
+      // Conversation so far (from the first question, skipping the greeting)
+      final history = _state.messages
+          .skipWhile((m) => m.type != FluxMessageType.user)
+          .where((m) => m.content.trim().isNotEmpty)
+          .map((m) => {
+                'role': m.type == FluxMessageType.user ? 'user' : 'model',
+                'text': m.content,
+              })
+          .toList();
+
+      final response = await http
+          .post(
+            Uri.parse('${ClgJoneApiConfig.baseUrl}/api/ai/chat'),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'messages': history,
+              if (location != null) 'location': location,
+            }),
+          )
+          // The free server can take ~50s to wake up
+          .timeout(const Duration(seconds: 90));
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map && data['reply'] is String) {
+        return data['reply'] as String;
+      }
+      if (response.statusCode == 429 && data is Map && data['message'] is String) {
+        return '⏳ ${data['message']}';
+      }
+      return _getFallbackResponse(message);
+    } catch (e) {
+      if (kDebugMode) print('Flux AI request failed: $e');
       return _getFallbackResponse(message);
     }
   }

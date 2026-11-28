@@ -258,12 +258,12 @@ class _FluxChatBodyState extends State<_FluxChatBody> {
                             child: _buildBentoCard(
                               context: context,
                               isDark: isDark,
-                              icon: Icons.group_rounded,
-                              title: 'Roommate Advice',
-                              subtitle: 'Tips for living & finding roommates',
+                              icon: Icons.home_work_rounded,
+                              title: 'Hostels Near Me',
+                              subtitle: 'Hostels & PGs around your location',
                               onTap: () => _sendMessage(
                                 context,
-                                'What are the best tips for finding a compatible college roommate and managing budget?',
+                                'Find hostels and PGs near me',
                               ),
                             ),
                           ),
