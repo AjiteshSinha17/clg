@@ -1,3 +1,6 @@
+import '../../config/backend_config.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -30,6 +33,8 @@ class _RoommateSearchScreenState extends State<RoommateSearchScreen> {
   // Filter State
   final _searchController = TextEditingController();
   RoommateFilters _filters = const RoommateFilters();
+  // student uid -> state (worked out from their city / area / college)
+  Map<String, String> _stateOf = {};
 
   @override
   void initState() {
@@ -53,6 +58,7 @@ class _RoommateSearchScreenState extends State<RoommateSearchScreen> {
         _users = users;
         _isLoading = false;
       });
+      _loadStates(users);
     } catch (e) {
       setState(() => _isLoading = false);
       debugPrint('Error fetching users: $e');
@@ -72,10 +78,38 @@ class _RoommateSearchScreenState extends State<RoommateSearchScreen> {
     }).toList();
   }
 
-  static bool _matchesFilters(User u, RoommateFilters f) {
+  /// Ask the server which state each student's city / area / college is in.
+  Future<void> _loadStates(List<User> users) async {
+    try {
+      final names = <String>{
+        for (final u in users) ...[u.city, u.area, u.college].where((x) => x.trim().isNotEmpty),
+      }.take(200).toList();
+      if (names.isEmpty) return;
+      final uri = Uri.parse('${ClgJoneApiConfig.baseUrl}/api/colleges/state-of')
+          .replace(queryParameters: {'names': names.join('|')});
+      final res = await http.get(uri).timeout(const Duration(seconds: 60));
+      if (res.statusCode != 200) return;
+      final map = (jsonDecode(res.body) as Map)['states'] as Map;
+      String? pick(User u) => [u.city, u.area, u.college]
+          .map((x) => map[x.trim()])
+          .firstWhere((s) => s is String && s.isNotEmpty, orElse: () => null) as String?;
+      if (!mounted) return;
+      setState(() => _stateOf = {
+            for (final u in users)
+              if (pick(u) != null) u.uid: pick(u)!,
+          });
+    } catch (_) {
+      // state filter falls back to text matching
+    }
+  }
+
+  bool _matchesFilters(User u, RoommateFilters f) {
     bool has(String hay, String needle) => hay.toLowerCase().contains(needle.toLowerCase());
     if (f.college.isNotEmpty && !collegeMatches(u.college, f.college)) return false;
-    if (f.state.isNotEmpty && !has('${u.college} ${u.city} ${u.area}', f.state) && f.college.isEmpty) return false;
+    if (f.state.isNotEmpty && f.college.isEmpty &&
+        _stateOf[u.uid] != f.state && !has('${u.college} ${u.city} ${u.area}', f.state)) {
+      return false;
+    }
     if (f.city.isNotEmpty && !has('${u.city} ${u.area} ${u.college}', f.city)) return false;
     if (f.budget != 'any') {
       const ranges = {'u6': [0, 6000], '6-10': [6000, 10000], '10-15': [10000, 15000], '15+': [15000, 1e9]};
