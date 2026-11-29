@@ -8,6 +8,7 @@ import '../../models/user.dart';
 import '../../state/theme_provider.dart';
 import '../../config/theme.dart';
 import '../../widgets/roommate_card.dart';
+import '../../widgets/college_field.dart';
 import 'roommate_filter_sheet.dart';
 
 // Soft orange-white gradient palette
@@ -28,9 +29,7 @@ class _RoommateSearchScreenState extends State<RoommateSearchScreen> {
 
   // Filter State
   final _searchController = TextEditingController();
-  String? _cityFilter;
-  String? _areaFilter;
-  List<String> _interestFilters = [];
+  RoommateFilters _filters = const RoommateFilters();
 
   @override
   void initState() {
@@ -69,26 +68,35 @@ class _RoommateSearchScreenState extends State<RoommateSearchScreen> {
           return false;
         }
       }
-      if (_cityFilter != null && _cityFilter!.isNotEmpty) {
-        if (!user.city.toLowerCase().contains(_cityFilter!.toLowerCase()) &&
-            !user.college.toLowerCase().contains(_cityFilter!.toLowerCase())) {
-          return false;
-        }
-      }
-      if (_areaFilter != null && _areaFilter!.isNotEmpty) {
-        if (!user.area.toLowerCase().contains(_areaFilter!.toLowerCase()) &&
-            !user.year.toLowerCase().contains(_areaFilter!.toLowerCase())) {
-          return false;
-        }
-      }
-      if (_interestFilters.isNotEmpty) {
-        final hasInterest = user.interestTags.any(
-          (tag) => _interestFilters.contains(tag),
-        );
-        if (!hasInterest) return false;
-      }
-      return true;
+      return _matchesFilters(user, _filters);
     }).toList();
+  }
+
+  static bool _matchesFilters(User u, RoommateFilters f) {
+    bool has(String hay, String needle) => hay.toLowerCase().contains(needle.toLowerCase());
+    if (f.college.isNotEmpty && !collegeMatches(u.college, f.college)) return false;
+    if (f.state.isNotEmpty && !has('${u.college} ${u.city} ${u.area}', f.state) && f.college.isEmpty) return false;
+    if (f.city.isNotEmpty && !has('${u.city} ${u.area} ${u.college}', f.city)) return false;
+    if (f.budget != 'any') {
+      const ranges = {'u6': [0, 6000], '6-10': [6000, 10000], '10-15': [10000, 15000], '15+': [15000, 1e9]};
+      final r = ranges[f.budget]!;
+      final lo = u.budgetMin, hi = u.budgetMax > 0 ? u.budgetMax : u.budgetMin;
+      if (hi <= 0 || hi < r[0] || lo > r[1]) return false; // budget ranges must overlap
+    }
+    if (f.gender != 'any' && u.gender.toLowerCase() != f.gender) return false;
+    if (f.year != 'any') {
+      final y = u.year.toLowerCase();
+      final ok = f.year == 'pg'
+          ? RegExp(r'pg|post|master|m\.?tech|mba|mca|graduate').hasMatch(y)
+          : y.contains(f.year) ||
+              {'1': 'fresh', '2': 'sophomore', '3': 'junior', '4': 'senior'}[f.year]!.allMatches(y).isNotEmpty;
+      if (!ok) return false;
+    }
+    if (f.sleep != 'any' && u.sleepSchedule.toLowerCase() != f.sleep) return false;
+    if (f.nonSmoker && u.smoking.toLowerCase() != 'no') return false;
+    if (f.nonDrinker && u.drinking.toLowerCase() != 'no') return false;
+    if (f.interests.isNotEmpty && !u.interestTags.any(f.interests.contains)) return false;
+    return true;
   }
 
   void _openFilterSheet() {
@@ -97,13 +105,8 @@ class _RoommateSearchScreenState extends State<RoommateSearchScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) => RoommateFilterSheet(
-        onApplyFilters: (filters) {
-          setState(() {
-            _cityFilter = filters['college'] as String?;
-            _areaFilter = filters['year'] as String?;
-            _interestFilters = (filters['interests'] as List<String>?) ?? [];
-          });
-        },
+        initial: _filters,
+        onApply: (f) => setState(() => _filters = f),
       ),
     );
   }

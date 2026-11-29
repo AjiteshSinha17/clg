@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
@@ -58,6 +59,7 @@ class _MainScaffoldState extends State<MainScaffold> {
                   radius: 24,
                 ),
                 child: AppBar(
+                  systemOverlayStyle: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
                   backgroundColor: Colors.transparent,
                   elevation: 0,
                   leading: Padding(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/college_field.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import '../../state/auth_provider.dart';
@@ -92,10 +93,11 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                 ).textTheme.bodyMedium?.copyWith(color: Colors.grey),
               ),
               const SizedBox(height: 32),
-              TextFormField(
+              CollegeField(
                 controller: _collegeController,
                 decoration: const InputDecoration(
                   labelText: 'College/University',
+                  hintText: 'Start typing to search',
                   prefixIcon: Icon(Icons.school),
                   border: OutlineInputBorder(),
                 ),

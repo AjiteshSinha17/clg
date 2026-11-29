@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/college_field.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -763,12 +764,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         : Colors.black26;
     final accentIcon = isDark ? AppTheme.softBeige : AppTheme.lightPrimary;
 
-    return TextFormField(
-      controller: controller,
-      maxLines: maxLines,
-      keyboardType: keyboardType,
-      style: TextStyle(color: textColor ?? (isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface), fontSize: 15),
-      decoration: InputDecoration(
+    final decoration = InputDecoration(
         labelText: label,
         labelStyle: TextStyle(color: labelColor, fontWeight: FontWeight.w500, fontSize: 13),
         prefixIcon: Icon(icon, size: 20, color: accentIcon),
@@ -784,7 +780,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         filled: true,
         fillColor: fill,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      ),
+      );
+    final style = TextStyle(color: textColor ?? (isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface), fontSize: 15);
+    // College: search the official list as you type
+    if (label == 'College Name') {
+      return CollegeField(controller: controller, decoration: decoration, style: style);
+    }
+
+    return TextFormField(
+      controller: controller,
+      maxLines: maxLines,
+      keyboardType: keyboardType,
+      style: TextStyle(color: textColor ?? (isDark ? AppTheme.darkOnSurface : AppTheme.lightOnSurface), fontSize: 15),
+      decoration: decoration,
       validator: (value) {
         if (label == 'Full Name' && (value == null || value.isEmpty)) {
           return 'Required';

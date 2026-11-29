@@ -1,5 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'config/router.dart';
@@ -24,17 +25,20 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
-  runApp(const MyApp());
+  final savedTheme = await ThemeProvider.loadSaved();
+  runApp(MyApp(savedTheme: savedTheme));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final ThemeMode savedTheme;
+
+  const MyApp({super.key, this.savedTheme = ThemeMode.dark});
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => ThemeProvider()),
+        ChangeNotifierProvider(create: (_) => ThemeProvider(initial: savedTheme)),
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => UserProvider()),
         ChangeNotifierProvider(create: (_) => PostProvider()),
@@ -66,7 +70,12 @@ class MyApp extends StatelessWidget {
                   appId: '5c22329e-e3ff-4be7-9d03-76f7773bf8cb',
                 );
               });
-              return child ?? const SizedBox();
+              return AnnotatedRegion<SystemUiOverlayStyle>(
+                value: themeProvider.themeMode == ThemeMode.dark
+                    ? SystemUiOverlayStyle.light
+                    : SystemUiOverlayStyle.dark,
+                child: child ?? const SizedBox(),
+              );
             },
           );
         },

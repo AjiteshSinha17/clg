@@ -161,8 +161,13 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
             ),
           ),
 
-          SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 100, 16, 100),
+          // Starts below the top bar, so it doesn't cover the back arrow
+          Padding(
+            padding: EdgeInsets.only(
+              top: MediaQuery.of(context).padding.top + kToolbarHeight,
+            ),
+            child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -329,6 +334,7 @@ class _RoommateDetailScreenState extends State<RoommateDetailScreen> {
                 ),
               ],
             ),
+          ),
           ),
         ],
       ),
